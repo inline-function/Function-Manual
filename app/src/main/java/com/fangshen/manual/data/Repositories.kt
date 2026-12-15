@@ -77,6 +77,17 @@ class EntryRepository(private val store: JsonDataStore) {
         it.copy(entries = it.entries + entry.copy(id = id)) to id
     }
 
+    /** 批量写入（如一次点击处方中的多种药），只落盘一次，避免只写入一部分。 */
+    suspend fun insertAll(entries: List<EntryEntity>): List<Long> = store.write {
+        if (entries.isEmpty()) return@write it to emptyList()
+        var nextId = (it.entries.maxOfOrNull { e -> e.id } ?: 0L) + 1L
+        val inserted = entries.map { entry ->
+            val id = if (entry.id == 0L) nextId++ else entry.id
+            entry.copy(id = id)
+        }
+        it.copy(entries = it.entries + inserted) to inserted.map { entry -> entry.id }
+    }
+
     suspend fun update(entry: EntryEntity) = store.write {
         it.copy(entries = it.entries.map { e -> if (e.id == entry.id) entry else e }) to Unit
     }
