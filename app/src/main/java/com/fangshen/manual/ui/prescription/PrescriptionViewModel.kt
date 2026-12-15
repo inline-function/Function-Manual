@@ -105,6 +105,55 @@ class PrescriptionListViewModel(
         }
     }
 
+    /**
+     * 点击处方：按当前目录解析处方里的药物与剂量，并作为本次服药写入台账。
+     * 回调在主线程执行，返回要展示给用户的结果文字。
+     */
+    fun addToDoseRecords(displayName: String, onResult: (String) -> Unit) {
+        val app = getApplication<FangShenApplication>()
+        viewModelScope.launch {
+            val message = try {
+                withContext(Dispatchers.IO) {
+                    addPrescriptionToDoseRecords(app, displayName)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                "添加失败，请重试"
+            }
+            onResult(message)
+        }
+    }
+
+    private suspend fun addPrescriptionToDoseRecords(
+        app: FangShenApplication,
+        displayName: String,
+    ): String {
+        val raw = repo.read(displayName) ?: return "处方「$displayName」不存在"
+        val parsed = runCatching { parsePrescription(raw) }.getOrNull()
+            ?: return "处方「$displayName」无法读取"
+        val title = parsed.name.ifBlank { displayName }
+        if (parsed.drugs.isEmpty()) return "处方「$title」里没有药物"
+
+        val catalog = app.drugRepository.drugs.first()
+        val plan = buildPrescriptionDosePlan(parsed, catalog, System.currentTimeMillis())
+        val problems = buildList {
+            if (plan.missingDrugs.isNotEmpty()) {
+                add("目录中找不到：" + plan.missingDrugs.joinToString("、"))
+            }
+            if (plan.invalidDoses.isNotEmpty()) {
+                add("剂量无法识别：" + plan.invalidDoses.joinToString("、"))
+            }
+        }
+        if (plan.entries.isEmpty()) {
+            return if (problems.isEmpty()) "未添加任何药物" else "未添加：" + problems.joinToString("；")
+        }
+
+        app.entryRepository.insertAll(plan.entries)
+        val success = "已按处方「$title」添加 ${plan.entries.size} 条服药记录"
+        return if (problems.isEmpty()) success else "$success；未添加：" + problems.joinToString("；")
+    }
+
     /** 长截图用：读出处方并按当前目录解析成整页渲染数据（不跳转编辑页） */
     suspend fun renderForScreenshot(displayName: String): PrescriptionShotData? = withContext(Dispatchers.IO) {
         val raw = repo.read(displayName) ?: return@withContext null

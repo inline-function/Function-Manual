@@ -28,6 +28,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -65,6 +67,7 @@ fun PrescriptionListScreen(
     var actionTarget by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val captureScope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
 
     // 从编辑页返回时刷新
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -78,6 +81,7 @@ fun PrescriptionListScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("处方", fontWeight = FontWeight.SemiBold) },
@@ -121,10 +125,24 @@ fun PrescriptionListScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            if (items.isNotEmpty()) {
+                item(key = "prescription_list_hint") {
+                    Text(
+                        text = "点击处方即可按所列剂量记入当前时间；长按可编辑、分享或删除。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp).padding(bottom = 2.dp),
+                    )
+                }
+            }
             items(items = items, key = { it.displayName }) { summary ->
                 PrescriptionCard(
                     summary = summary,
-                    onClick = { onEdit(summary.displayName) },
+                    onClick = {
+                        viewModel.addToDoseRecords(summary.displayName) { message ->
+                            captureScope.launch { snackbar.showSnackbar(message) }
+                        }
+                    },
                     onLongClick = { actionTarget = summary.displayName },
                 )
             }
@@ -171,7 +189,12 @@ private fun PrescriptionCard(
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .combinedClickable(
+                onClickLabel = "按处方加入服药记录",
+                onLongClickLabel = "打开处方操作",
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         Column(
             modifier = Modifier
